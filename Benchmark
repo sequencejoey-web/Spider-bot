@@ -1,0 +1,25 @@
+python - <<'EOF'
+import os, sqlite3
+db = sqlite3.connect(os.path.expanduser("~/artists.db"))
+have = [r[1] for r in db.execute("PRAGMA table_info(artists)")]
+for c in ["va_benefit", "credit_score", "net_worth", "income_range", "state", "phone", "address"]:
+    if c not in have:
+        db.execute(f'ALTER TABLE artists ADD COLUMN "{c}" TEXT')
+real = [("Rebecca Black", "singer-songwriter", "CA"),
+        ("Devin Dawson", "country music", "CA"),
+        ("Danny Trejo", "actor", "CA")]
+for n, m, s in real:
+    db.execute("INSERT INTO artists (name,medium,state,source) VALUES (?,?,?,?)",
+               (n, m, s, "benchmark: 2020 California census ambassador"))
+mock = [
+ ("Mock Artist A", "painter", "CA", "123 Example St", "555-0101", "$100k to under $150k", "no", "760", "300000"),
+ ("Mock Artist B", "musician", "TX", "456 Sample Ave", "555-0102", "$50k to under $75k", "yes", "710", "90000"),
+ ("Mock Artist C", "sculptor", "NY", "789 Test Rd", "555-0103", "$150k and up", "no", "800", "900000"),
+]
+for n, m, s, a, p, i, v, c, w in mock:
+    db.execute("""INSERT INTO artists (name,medium,state,address,phone,income_range,
+                  va_benefit,credit_score,net_worth,source) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+               (n, m, s, a, p, i, v, c, w, "MOCK"))
+db.commit()
+print("added 6 rows")
+EOF
