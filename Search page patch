@@ -1,0 +1,33 @@
+python - <<'EOF'
+import os
+p = os.path.expanduser("~/app.py")
+s = open(p).read()
+route = '''
+@app.get("/search")
+def search():
+    t = request.args.get("q", "").strip().lower()
+    rows = q("SELECT * FROM artists ORDER BY name COLLATE NOCASE")
+    def n(v):
+        d = re.sub(r"\\D", "", str(v or "").split(".")[0])
+        return int(d) if d else 0
+    if t == "va":
+        rows = [r for r in rows if str(r.get("va_benefit") or "").lower() == "yes"]
+    elif t == "high":
+        rows = [r for r in rows if n(r.get("credit_score")) >= 740 or n(r.get("net_worth")) >= 250000]
+    elif t:
+        rows = [r for r in rows if t in " ".join(str(v or "") for v in r.values()).lower()]
+    cs = cols()
+    head = "".join("<th>%s</th>" % c for c in cs)
+    body = "".join("<tr>" + "".join("<td>%s</td>" % (r.get(c) or "") for c in cs) + "</tr>" for r in rows)
+    return ("<meta name=viewport content='width=device-width,initial-scale=1'>"
+            "<style>table{border-collapse:collapse}td,th{border:1px solid #999;padding:6px}</style>"
+            "<form><input name=q placeholder='name, state, va, high'> <button>Search</button></form>"
+            "<p>Type va or high for the two groups.</p>"
+            "<div style='overflow:auto'><table><tr>" + head + "</tr>" + body + "</table></div>")
+
+'''
+if "/search" not in s:
+    s = s.replace("init()\napp.run", route + "init()\napp.run")
+    open(p, "w").write(s)
+print("done")
+EOF
