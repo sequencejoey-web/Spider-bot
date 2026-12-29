@@ -1,0 +1,134 @@
+cat > ~/app.py <<'EOF'
+#!/data/data/com.termux/files/usr/bin/python
+import os, re, sqlite3, subprocess, threading, time
+from flask import Flask, jsonify, request, abort
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(BASE, "artists.db")
+REMOTE = "secret:"
+NEW = ["address", "state", "phone", "income_range"]
+status = {"msg": "no backup yet"}
+lock = threading.Lock()
+app = Flask(__name__)
+
+def q(sql, args=()):
+    db = sqlite3.connect(DB); db.row_factory = sqlite3.Row
+    try:
+        with db:
+            return [dict(r) for r in db.execute(sql, args).fetchall()]
+    finally:
+        db.close()
+
+def cols():
+    return [r["name"] for r in q("PRAGMA table_info(artists)") if r["name"] != "id"]
+
+def init():
+    q("""CREATE TABLE IF NOT EXISTS artists (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, medium TEXT, style TEXT,
+      area TEXT, public_site TEXT, source TEXT, opted_in INTEGER DEFAULT 0)""")
+    for c in NEW:
+        if c not in cols():
+            q(f'ALTER TABLE artists ADD COLUMN "{c}" TEXT')
+
+def backup():
+    with lock:
+        try:
+            tmp = os.path.join(BASE, "backup.db")
+            a, b = sqlite3.connect(DB), sqlite3.connect(tmp)
+            a.backup(b); a.close(); b.close()
+            day = time.strftime("%Y-%m-%d")
+            subprocess.run(["rclone", "copyto", tmp, f"{REMOTE}artists-{day}.db"],
+                           check=True, timeout=120)
+            status["msg"] = "backed up " + time.strftime("%H:%M")
+        except Exception:
+            status["msg"] = "BACKUP FAILED (check rclone setup)"
+
+def saved():
+    threading.Thread(target=backup).start()
+    return jsonify(ok=True)
+
+@app.before_request
+def local_only():
+    if request.host not in ("127.0.0.1:1080", "localhost:1080"):
+        abort(403)
+    if request.method == "POST" and not request.is_json:
+        abort(400)
+
+PAGE = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+<style>body{font-family:sans-serif}table{border-collapse:collapse}
+td,th{border:1px solid #999;padding:6px;min-width:90px}</style>
+<p><button onclick="add()">+ Row</button> <button onclick="col()">+ Column</button>
+<span id=s></span></p><div style="overflow:auto"><table id=t></table></div>
+<script>
+const $=id=>document.getElementById(id);
+async function post(u,d){const r=await fetch(u,{method:'POST',
+ headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+ if(!r.ok)alert('Not saved');}
+function cell(row,tag,text){const c=document.createElement(tag);c.textContent=text??'';
+ row.appendChild(c);return c}
+async function load(){const d=await(await fetch('/data')).json();$('t').innerHTML='';
+ const h=$('t').insertRow();d.cols.forEach(c=>cell(h,'th',c));cell(h,'th','');
+ d.rows.forEach(r=>{const tr=$('t').insertRow();
+  d.cols.forEach(c=>{const td=cell(tr,'td',r[c]);td.contentEditable=true;
+   let old=td.textContent;
+   td.onblur=()=>{const v=td.textContent.trim();if(v!==old){old=v;
+    post('/edit',{id:r.id,col:c,value:v})}}});
+  const x=document.createElement('button');x.textContent='Delete';
+  x.onclick=async()=>{if(confirm('Delete '+r.name+'?')){await post('/delete',{id:r.id});load()}};
+  cell(tr,'td','').appendChild(x)})}
+async function add(){const n=prompt('Name');if(n){await post('/add',{name:n});load()}}
+async function col(){const n=prompt('New column name');if(n){await post('/column',{name:n});load()}}
+setInterval(async()=>{$('s').textContent=(await(await fetch('/status')).json()).msg},3000);
+load();
+</script>"""
+
+@app.get("/")
+def home():
+    return PAGE
+
+@app.get("/data")
+def data():
+    return jsonify(cols=cols(), rows=q("SELECT * FROM artists ORDER BY name COLLATE NOCASE"))
+
+@app.get("/status")
+def get_status():
+    return jsonify(status)
+
+@app.post("/add")
+def add():
+    q("INSERT INTO artists (name) VALUES (?)", (request.json["name"],))
+    return saved()
+
+@app.post("/signup")
+def signup():
+    d = request.json
+    keys = ["name", "medium", "style", "area"] + NEW
+    q(f"INSERT INTO artists ({','.join(keys)},opted_in) VALUES ({','.join('?' * len(keys))},1)",
+      [d["name"]] + [d.get(k, "") for k in keys[1:]])
+    return saved()
+
+@app.post("/edit")
+def edit():
+    d = request.json
+    if d["col"] not in cols():
+        abort(400)
+    q(f'UPDATE artists SET "{d["col"]}"=? WHERE id=?', (d["value"], d["id"]))
+    return saved()
+
+@app.post("/delete")
+def delete():
+    q("DELETE FROM artists WHERE id=?", (request.json["id"],))
+    return saved()
+
+@app.post("/column")
+def column():
+    n = re.sub(r"\W+", "_", request.json["name"].strip().lower())
+    if not n or n == "id" or n in [c.lower() for c in cols()]:
+        abort(400)
+    q(f'ALTER TABLE artists ADD COLUMN "{n}" TEXT')
+    return saved()
+
+init()
+app.run(host="127.0.0.1", port=1080)
+EOF
+chmod +x ~/app.py
