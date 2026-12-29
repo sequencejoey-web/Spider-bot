@@ -1,0 +1,17 @@
+python - <<'EOF'
+import os, re, sqlite3
+db = sqlite3.connect(os.path.expanduser("~/artists.db"))
+have = [r[1] for r in db.execute("PRAGMA table_info(artists)")]
+for c in ["va_benefit", "credit_score", "net_worth"]:
+    if c not in have:
+        db.execute(f'ALTER TABLE artists ADD COLUMN "{c}" TEXT')
+db.commit()
+rows = db.execute("SELECT name,va_benefit,credit_score,net_worth FROM artists").fetchall()
+num = lambda v: int(re.sub(r"\D", "", (v or "").split(".")[0]) or 0)
+print("VA GROUP")
+for n,va,c,w in rows:
+    if (va or "").strip().lower() == "yes": print(" ", n)
+print("HIGHER CREDIT OR NET WORTH")
+for n,va,c,w in rows:
+    if num(c) >= 740 or num(w) >= 250000: print(" ", n)
+EOF
