@@ -1,23 +1,47 @@
-cat > app.py <<'EOF'
-#!/data/data/com.termux/files/usr/bin/python
-import os, re, sqlite3
-from flask import Flask, jsonify, request, abort
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+PASSWORD_FILE="${HOME:?}/.config/spider-bot/app-password"
+mkdir -p "$(dirname "$PASSWORD_FILE")"
+chmod 700 "$(dirname "$PASSWORD_FILE")"
+if [[ -f "$PASSWORD_FILE" ]]; then
+    chmod 600 "$PASSWORD_FILE"
+    if [[ -z "${APP_PASSWORD:-}" ]]; then
+        IFS= read -r APP_PASSWORD < "$PASSWORD_FILE"
+        export APP_PASSWORD
+    fi
+fi
+
+APP_HOME="${HOME:?}/.local/share/spider-bot"
+VENV="${HOME:?}/.cache/spider-bot/venv"
+mkdir -p "$APP_HOME" "$(dirname "$VENV")"
+chmod 700 "$APP_HOME" "$(dirname "$VENV")"
+
+cat > "$APP_HOME/app.py" <<'EOF'
+#!/usr/bin/env python3
+import getpass, hmac, os, re, sqlite3
+from flask import Flask, Response, jsonify, request, abort
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE, ".local-data")
-DB = os.path.join(DATA_DIR, "artists.db")
+DB = os.path.join(BASE, "artists.db")
 NEW = ["address", "state", "phone", "income_range", "age", "gender", "va_rating"]
-status = {"msg": "local only"}
+status = {"msg": "ready"}
 app = Flask(__name__)
 
+os.chmod(BASE, 0o700)
+if os.path.exists(DB):
+    os.chmod(DB, 0o600)
+
+APP_PASSWORD = os.environ.get("APP_PASSWORD")
+if APP_PASSWORD is None:
+    APP_PASSWORD = getpass.getpass("Choose an app password: ")
+if not APP_PASSWORD:
+    raise SystemExit("A non-empty app password is required")
+
 def secure_storage():
-    try:
-        os.mkdir(DATA_DIR, 0o700)
-    except FileExistsError:
-        pass
-    if os.path.islink(DATA_DIR) or not os.path.isdir(DATA_DIR):
-        raise RuntimeError("Private data path must be a real directory")
-    os.chmod(DATA_DIR, 0o700)
+    if os.path.islink(DB):
+        raise RuntimeError("Artists database must not be a symbolic link")
     fd = os.open(DB, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
         os.fchmod(fd, 0o600)
@@ -52,19 +76,20 @@ def saved():
 def local_only():
     if request.host not in ("127.0.0.1:1080", "localhost:1080"):
         abort(403)
+    auth = request.authorization
+    if (not auth or auth.username != "jojointel"
+            or not hmac.compare_digest(auth.password or "", APP_PASSWORD)):
+        return Response("Authentication required", 401,
+                        {"WWW-Authenticate": 'Basic realm="Spider-bot"'})
     if request.method == "POST" and not request.is_json:
         abort(400)
 
 PAGE = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
 <style>body{font-family:sans-serif}table{border-collapse:collapse}
 td,th{border:1px solid #999;padding:6px;min-width:90px}</style>
-<form id=f>
-<label>Age over <input name=age_min type=number value=55></label>
-<label>Gender <input name=gender value=male></label>
-<label>VA rating at least <input name=va_min type=number value=70 min=0 max=100></label>
-<label>State <input name=state value=California></label>
-<button>Search</button> <button type=button onclick="load()">Show all</button>
-</form>
+<form id=search><input id=query type=search placeholder="Search saved artist data">
+<button>Search</button> <button type=button onclick="clearSearch()">Clear</button>
+<span id=results></span></form>
 <p><button onclick="add()">+ Row</button> <button onclick="col()">+ Column</button>
 <span id=s></span></p><div style="overflow:auto"><table id=t></table></div>
 <script>
@@ -74,8 +99,11 @@ async function post(u,d){const r=await fetch(u,{method:'POST',
  if(!r.ok)alert('Not saved');}
 function cell(row,tag,text){const c=document.createElement(tag);c.textContent=text??'';
  row.appendChild(c);return c}
-function render(d){$('t').innerHTML='';
+let query='';
+async function load(){const d=await(await fetch('/data?q='+encodeURIComponent(query))).json();$('t').innerHTML='';
+ $('results').textContent=query?d.rows.length+' matching rows':d.rows.length+' rows';
  const h=$('t').insertRow();d.cols.forEach(c=>cell(h,'th',c));cell(h,'th','');
+ if(!d.rows.length){const tr=$('t').insertRow();const td=cell(tr,'td','No matching rows');td.colSpan=d.cols.length+1;return}
  d.rows.forEach(r=>{const tr=$('t').insertRow();
   d.cols.forEach(c=>{const td=cell(tr,'td',r[c]);td.contentEditable=true;
    let old=td.textContent;
@@ -84,10 +112,8 @@ function render(d){$('t').innerHTML='';
   const x=document.createElement('button');x.textContent='Delete';
   x.onclick=async()=>{if(confirm('Delete '+r.name+'?')){await post('/delete',{id:r.id});load()}};
   cell(tr,'td','').appendChild(x)})}
-async function load(url='/data'){const r=await fetch(url);if(!r.ok){alert('Could not load rows');return}
- render(await r.json())}
-$('f').onsubmit=async e=>{e.preventDefault();const p=new URLSearchParams(new FormData(e.target));
- const r=await fetch('/search?'+p);if(!r.ok){alert('Search failed');return}render(await r.json())};
+function clearSearch(){$('query').value='';query='';load()}
+$('search').addEventListener('submit',e=>{e.preventDefault();query=$('query').value.trim();load()});
 async function add(){const n=prompt('Name');if(n){await post('/add',{name:n});load()}}
 async function col(){const n=prompt('New column name');if(n){await post('/column',{name:n});load()}}
 setInterval(async()=>{$('s').textContent=(await(await fetch('/status')).json()).msg},3000);
@@ -100,32 +126,17 @@ def home():
 
 @app.get("/data")
 def data():
-    return jsonify(cols=cols(), rows=q("SELECT * FROM artists ORDER BY name COLLATE NOCASE"))
-
-@app.get("/search")
-def search():
-    try:
-        age_min = int(request.args.get("age_min", "55"))
-        va_min = float(request.args.get("va_min", "70"))
-    except ValueError:
-        abort(400)
-    if not 0 <= age_min <= 150 or not 0 <= va_min <= 100:
-        abort(400)
-
-    state = request.args.get("state", "California").strip().lower()
-    if state not in ("ca", "cali", "california"):
-        abort(400)
-    gender = request.args.get("gender", "male").strip().lower()
-    if gender not in ("m", "male"):
-        abort(400)
-
-    rows = q("""SELECT * FROM artists
-                WHERE CAST(age AS INTEGER) > ?
-                AND LOWER(TRIM(gender)) IN ('m', 'male')
-                AND CAST(REPLACE(va_rating, '%', '') AS REAL) >= ?
-                AND LOWER(TRIM(state)) IN ('ca', 'cali', 'california')
-                ORDER BY name COLLATE NOCASE""", (age_min, va_min))
-    return jsonify(cols=cols(), rows=rows)
+    columns = cols()
+    rows = q("SELECT * FROM artists ORDER BY name COLLATE NOCASE")
+    rows = [row for row in rows
+            if str(row.get("source") or "").upper() != "MOCK"]
+    terms = request.args.get("q", "").casefold().split()
+    if terms:
+        rows = [row for row in rows
+                if all(term in " ".join(str(value or "").casefold()
+                                        for key, value in row.items() if key != "id")
+                       for term in terms)]
+    return jsonify(cols=columns, rows=rows)
 
 @app.get("/status")
 def get_status():
@@ -169,4 +180,14 @@ init()
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=1080)
 EOF
-chmod 700 app.py
+chmod 700 "$APP_HOME/app.py"
+
+if [[ ! -x "$VENV/bin/python" ]]; then
+    python3 -m venv "$VENV"
+fi
+if ! "$VENV/bin/python" -c 'import flask' >/dev/null 2>&1; then
+    "$VENV/bin/python" -m pip install Flask
+fi
+chmod 700 "$VENV"
+
+exec "$VENV/bin/python" "$APP_HOME/app.py"
