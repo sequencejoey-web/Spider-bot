@@ -30,23 +30,23 @@ input,select,button{padding:7px}
 <h1>Artist search</h1>
 <form id="search" role="search">
   <label>Keywords<input id="query" type="search" placeholder="Name, medium, etc."></label>
-  <label>Age<input id="age" type="number" min="0" value="55"></label>
-  <label>State<input id="state" value="CA" maxlength="2"></label>
-  <label>VA benefit<select id="va">
-    <option value="">Any</option><option value="yes" selected>Yes</option>
-    <option value="no">No</option>
+  <label>Age over<input id="age" type="number" min="0" value="55"></label>
+  <label>Gender<select id="gender">
+    <option value="male" selected>Male</option><option value="">Any</option>
   </select></label>
+  <label>State<input id="state" value="CA" maxlength="2"></label>
+  <label>VA rating at least<input id="va" type="number" min="0" max="100" value="70"></label>
   <button>Search</button>
   <button type="button" onclick="clearSearch()">Clear</button>
 </form>
-<p>California includes CA; VA benefit is set to Yes.</p>
+<p>California includes CA; VA rating is set to at least 70.</p>
 <p id="status" aria-live="polite"></p>
 <div><table id="results"></table></div>
 <script>
 const $=id=>document.getElementById(id);
 async function search(){
-  const params=new URLSearchParams({q:$('query').value.trim(),age:$('age').value,
-    state:$('state').value.trim(),va:$('va').value});
+  const params=new URLSearchParams({q:$('query').value.trim(),age_min:$('age').value,
+    gender:$('gender').value,state:$('state').value.trim(),va_min:$('va').value});
   const response=await fetch('/api/search?'+params);
   const result=await response.json();
   const table=$('results');
@@ -82,6 +82,7 @@ $('search').addEventListener('submit',event=>{
 function clearSearch(){
   $('query').value='';
   $('age').value='';
+  $('gender').value='';
   $('state').value='';
   $('va').value='';
   search().catch(error=>$('status').textContent=error.message);
@@ -101,7 +102,7 @@ def number(value):
     return int(digits or 0)
 
 
-def search_rows(query, age, state, va):
+def search_rows(query, age_min, gender, state, va_min):
     if DB_PATH.is_symlink():
         raise PermissionError(f"Artists database must not be a symbolic link: {DB_PATH}")
     if not DB_PATH.is_file():
@@ -118,12 +119,14 @@ def search_rows(query, age, state, va):
         if not columns:
             raise sqlite3.DatabaseError("Artists table not found")
         requested = set()
-        if age:
+        if age_min:
             requested.add("age")
+        if gender:
+            requested.add("gender")
         if state:
             requested.add("state")
-        if va:
-            requested.add("va_benefit")
+        if va_min:
+            requested.add("va_rating")
         missing = sorted(requested.difference(columns))
         if missing:
             raise SearchFilterError(
@@ -135,10 +138,17 @@ def search_rows(query, age, state, va):
             "SELECT * FROM artists" + source_filter + " ORDER BY name COLLATE NOCASE"
         )]
 
-    if age:
-        if not age.isdigit():
+    if age_min:
+        if not age_min.isdigit():
             raise SearchFilterError("Age must be a whole number")
-        rows = [row for row in rows if number(row.get("age")) == int(age)]
+        rows = [row for row in rows if number(row.get("age")) > int(age_min)]
+
+    gender = gender.strip().casefold()
+    if gender == "male":
+        rows = [row for row in rows
+                if str(row.get("gender") or "").strip().casefold() in {"m", "male"}]
+    elif gender:
+        raise SearchFilterError("Gender must be male or blank")
 
     state = state.strip().casefold()
     if state:
@@ -147,16 +157,11 @@ def search_rows(query, age, state, va):
         rows = [row for row in rows
                 if str(row.get("state") or "").strip().casefold() in wanted]
 
-    va = va.strip().casefold()
-    if va:
-        if va == "yes":
-            accepted = {"yes", "true", "1", "y"}
-        elif va == "no":
-            accepted = {"no", "false", "0", "n"}
-        else:
-            raise SearchFilterError("VA benefit must be yes or no")
-        rows = [row for row in rows
-                if str(row.get("va_benefit") or "").strip().casefold() in accepted]
+    va_min = va_min.strip()
+    if va_min:
+        if not va_min.isdigit() or not 0 <= int(va_min) <= 100:
+            raise SearchFilterError("VA rating must be a whole number from 0 to 100")
+        rows = [row for row in rows if number(row.get("va_rating")) >= int(va_min)]
 
     terms = query.casefold().split()
     if terms:
@@ -220,11 +225,12 @@ class Handler(BaseHTTPRequestHandler):
 
         params = parse_qs(request.query)
         query = params.get("q", [""])[0].strip()
-        age = params.get("age", [""])[0].strip()
+        age_min = params.get("age_min", [""])[0].strip()
+        gender = params.get("gender", [""])[0].strip()
         state = params.get("state", [""])[0].strip()
-        va = params.get("va", [""])[0].strip()
+        va_min = params.get("va_min", [""])[0].strip()
         try:
-            columns, rows = search_rows(query, age, state, va)
+            columns, rows = search_rows(query, age_min, gender, state, va_min)
         except SearchFilterError as error:
             body = json.dumps({"error": str(error)})
             self.respond(400, "application/json; charset=utf-8", body)

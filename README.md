@@ -13,10 +13,11 @@ excludes rows marked `MOCK`, and keeps edits local without remote backups.
 Run `python3 search_table.py` and open <http://127.0.0.1:1081>. The read-only
 table searches the local artists database at
 `~/.local/share/spider-bot/artists.db` (override with `ARTISTS_DB`) and excludes
-rows whose `source` is `MOCK`. Its filters default to age 55, state CA, and VA
-benefit Yes; California matches either `CA` or `California`. Search terms match
-case-insensitively across saved fields. If `age` or `va_benefit` is missing,
-add that column with the main app's `+ Column` control and fill its values.
+rows whose `source` is `MOCK`. Its filters default to men older than 55 in CA
+with a VA rating of at least 70; California matches either `CA` or `California`.
+Search terms match case-insensitively across saved fields. The main app adds
+missing `age`, `gender`, and `va_rating` columns at startup without replacing
+existing rows; fill those fields before expecting matches.
 This page uses only Python's standard library.
 The page requires HTTP Basic authentication: username `jojointel`, with a password
 entered privately at startup (or supplied through `SEARCH_PASSWORD`); it is
