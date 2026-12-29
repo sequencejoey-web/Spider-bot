@@ -25,3 +25,18 @@ kept in memory only.
 The default database directory is restricted to its owner (`0700`) and the
 database file to its owner (`0600`) when searched. The workspace itself can
 also be restricted locally with `chmod 700` on its root directory.
+
+## Aggregate Census benchmark
+
+Run `python3 census_benchmark.py` to download county-level estimates from the
+U.S. Census Bureau's 2023 American Community Survey (ACS) 5-year API. The
+import stores median household income, poverty-population estimates, total
+population estimates, and each estimate's margin of error in a separate
+`~/.local/share/spider-bot/census-benchmarks.db` database. Select another ACS
+release with `--year YEAR` or another database path with `--db PATH`.
+
+These are population-level estimates, not individual income, credit scores,
+wealth, or collateral. They can support exploratory comparisons between
+geographies, but cannot establish an individual's financial characteristics
+or prove a causal relationship. Keep them separate from candidate records and
+do not use geographic averages to infer an individual's creditworthiness.
