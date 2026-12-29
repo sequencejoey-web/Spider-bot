@@ -2,11 +2,13 @@
 
 ## Main app
 
-Run `./Main` and sign in as `jojointel` at <http://127.0.0.1:1080>. It reads the
-password from `~/.config/spider-bot/app-password`; if that file is absent, it
-prompts for a password at startup. Flask is installed into a private user-cache
-virtual environment only if missing. The app searches saved artist records,
-excludes rows marked `MOCK`, and keeps edits local without remote backups.
+Run `./Main` and sign in as `jojointel` at <http://127.0.0.1:1080>. The app
+prints a password derived from a private, install-specific key in
+`~/.config/spider-bot/app-password-key`; the password stays valid for the local
+calendar day and rotates at midnight. Set `APP_PASSWORD` to override rotation.
+Flask is installed into a private user-cache virtual environment only if
+missing. The app searches saved artist records, excludes rows marked `MOCK`,
+and keeps edits local without remote backups.
 
 ## Local artist search
 

@@ -2,16 +2,9 @@
 set -euo pipefail
 umask 077
 
-PASSWORD_FILE="${HOME:?}/.config/spider-bot/app-password"
-mkdir -p "$(dirname "$PASSWORD_FILE")"
-chmod 700 "$(dirname "$PASSWORD_FILE")"
-if [[ -f "$PASSWORD_FILE" ]]; then
-    chmod 600 "$PASSWORD_FILE"
-    if [[ -z "${APP_PASSWORD:-}" ]]; then
-        IFS= read -r APP_PASSWORD < "$PASSWORD_FILE"
-        export APP_PASSWORD
-    fi
-fi
+CONFIG_DIR="${HOME:?}/.config/spider-bot"
+mkdir -p "$CONFIG_DIR"
+chmod 700 "$CONFIG_DIR"
 
 APP_HOME="${HOME:?}/.local/share/spider-bot"
 VENV="${HOME:?}/.cache/spider-bot/venv"
@@ -20,7 +13,15 @@ chmod 700 "$APP_HOME" "$(dirname "$VENV")"
 
 cat > "$APP_HOME/app.py" <<'EOF'
 #!/usr/bin/env python3
-import getpass, hmac, os, re, sqlite3
+import base64
+import datetime
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import sqlite3
+import stat
 from flask import Flask, Response, jsonify, request, abort
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -34,10 +35,39 @@ if os.path.exists(DB):
     os.chmod(DB, 0o600)
 
 APP_PASSWORD = os.environ.get("APP_PASSWORD")
+
+def rotating_password():
+    path = os.path.expanduser("~/.config/spider-bot/app-password-key")
+    if os.path.islink(path):
+        raise RuntimeError("Password key must not be a symbolic link")
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY |
+                     getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except FileExistsError:
+        pass
+    else:
+        with os.fdopen(fd, "wb") as key_file:
+            key_file.write(secrets.token_bytes(32))
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise RuntimeError("Password key must be a regular file")
+        os.fchmod(fd, 0o600)
+        key = os.read(fd, 33)
+    finally:
+        os.close(fd)
+    if len(key) != 32:
+        raise RuntimeError("Password key must contain exactly 32 bytes")
+    day = datetime.date.today().isoformat().encode("ascii")
+    digest = hmac.new(key, day, hashlib.sha256).digest()[:18]
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
 if APP_PASSWORD is None:
-    APP_PASSWORD = billyjean getpass.getpass("Choose an app password: ")
+    APP_PASSWORD = rotating_password()
 if not APP_PASSWORD:
     raise SystemExit("A non-empty app password is required")
+print(f"Daily app password for jojointel: {APP_PASSWORD}", flush=True)
 
 def secure_storage():
     if os.path.islink(DB):
