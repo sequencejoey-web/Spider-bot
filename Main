@@ -1,15 +1,28 @@
-cat > ~/app.py <<'EOF'
+cat > app.py <<'EOF'
 #!/data/data/com.termux/files/usr/bin/python
-import os, re, sqlite3, subprocess, threading, time
+import os, re, sqlite3
 from flask import Flask, jsonify, request, abort
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE, "artists.db")
-REMOTE = "secret:"
-NEW = ["address", "state", "phone", "income_range"]
-status = {"msg": "no backup yet"}
-lock = threading.Lock()
+DATA_DIR = os.path.join(BASE, ".local-data")
+DB = os.path.join(DATA_DIR, "artists.db")
+NEW = ["address", "state", "phone", "income_range", "age", "gender", "va_rating"]
+status = {"msg": "local only"}
 app = Flask(__name__)
+
+def secure_storage():
+    try:
+        os.mkdir(DATA_DIR, 0o700)
+    except FileExistsError:
+        pass
+    if os.path.islink(DATA_DIR) or not os.path.isdir(DATA_DIR):
+        raise RuntimeError("Private data path must be a real directory")
+    os.chmod(DATA_DIR, 0o700)
+    fd = os.open(DB, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
 
 def q(sql, args=()):
     db = sqlite3.connect(DB); db.row_factory = sqlite3.Row
@@ -23,6 +36,7 @@ def cols():
     return [r["name"] for r in q("PRAGMA table_info(artists)") if r["name"] != "id"]
 
 def init():
+    secure_storage()
     q("""CREATE TABLE IF NOT EXISTS artists (
       id INTEGER PRIMARY KEY, name TEXT NOT NULL, medium TEXT, style TEXT,
       area TEXT, public_site TEXT, source TEXT, opted_in INTEGER DEFAULT 0)""")
@@ -30,21 +44,8 @@ def init():
         if c not in cols():
             q(f'ALTER TABLE artists ADD COLUMN "{c}" TEXT')
 
-def backup():
-    with lock:
-        try:
-            tmp = os.path.join(BASE, "backup.db")
-            a, b = sqlite3.connect(DB), sqlite3.connect(tmp)
-            a.backup(b); a.close(); b.close()
-            day = time.strftime("%Y-%m-%d")
-            subprocess.run(["rclone", "copyto", tmp, f"{REMOTE}artists-{day}.db"],
-                           check=True, timeout=120)
-            status["msg"] = "backed up " + time.strftime("%H:%M")
-        except Exception:
-            status["msg"] = "BACKUP FAILED (check rclone setup)"
-
 def saved():
-    threading.Thread(target=backup).start()
+    status["msg"] = "saved locally"
     return jsonify(ok=True)
 
 @app.before_request
@@ -57,6 +58,13 @@ def local_only():
 PAGE = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
 <style>body{font-family:sans-serif}table{border-collapse:collapse}
 td,th{border:1px solid #999;padding:6px;min-width:90px}</style>
+<form id=f>
+<label>Age over <input name=age_min type=number value=55></label>
+<label>Gender <input name=gender value=male></label>
+<label>VA rating at least <input name=va_min type=number value=70 min=0 max=100></label>
+<label>State <input name=state value=California></label>
+<button>Search</button> <button type=button onclick="load()">Show all</button>
+</form>
 <p><button onclick="add()">+ Row</button> <button onclick="col()">+ Column</button>
 <span id=s></span></p><div style="overflow:auto"><table id=t></table></div>
 <script>
@@ -66,7 +74,7 @@ async function post(u,d){const r=await fetch(u,{method:'POST',
  if(!r.ok)alert('Not saved');}
 function cell(row,tag,text){const c=document.createElement(tag);c.textContent=text??'';
  row.appendChild(c);return c}
-async function load(){const d=await(await fetch('/data')).json();$('t').innerHTML='';
+function render(d){$('t').innerHTML='';
  const h=$('t').insertRow();d.cols.forEach(c=>cell(h,'th',c));cell(h,'th','');
  d.rows.forEach(r=>{const tr=$('t').insertRow();
   d.cols.forEach(c=>{const td=cell(tr,'td',r[c]);td.contentEditable=true;
@@ -76,6 +84,10 @@ async function load(){const d=await(await fetch('/data')).json();$('t').innerHTM
   const x=document.createElement('button');x.textContent='Delete';
   x.onclick=async()=>{if(confirm('Delete '+r.name+'?')){await post('/delete',{id:r.id});load()}};
   cell(tr,'td','').appendChild(x)})}
+async function load(url='/data'){const r=await fetch(url);if(!r.ok){alert('Could not load rows');return}
+ render(await r.json())}
+$('f').onsubmit=async e=>{e.preventDefault();const p=new URLSearchParams(new FormData(e.target));
+ const r=await fetch('/search?'+p);if(!r.ok){alert('Search failed');return}render(await r.json())};
 async function add(){const n=prompt('Name');if(n){await post('/add',{name:n});load()}}
 async function col(){const n=prompt('New column name');if(n){await post('/column',{name:n});load()}}
 setInterval(async()=>{$('s').textContent=(await(await fetch('/status')).json()).msg},3000);
@@ -89,6 +101,31 @@ def home():
 @app.get("/data")
 def data():
     return jsonify(cols=cols(), rows=q("SELECT * FROM artists ORDER BY name COLLATE NOCASE"))
+
+@app.get("/search")
+def search():
+    try:
+        age_min = int(request.args.get("age_min", "55"))
+        va_min = float(request.args.get("va_min", "70"))
+    except ValueError:
+        abort(400)
+    if not 0 <= age_min <= 150 or not 0 <= va_min <= 100:
+        abort(400)
+
+    state = request.args.get("state", "California").strip().lower()
+    if state not in ("ca", "cali", "california"):
+        abort(400)
+    gender = request.args.get("gender", "male").strip().lower()
+    if gender not in ("m", "male"):
+        abort(400)
+
+    rows = q("""SELECT * FROM artists
+                WHERE CAST(age AS INTEGER) > ?
+                AND LOWER(TRIM(gender)) IN ('m', 'male')
+                AND CAST(REPLACE(va_rating, '%', '') AS REAL) >= ?
+                AND LOWER(TRIM(state)) IN ('ca', 'cali', 'california')
+                ORDER BY name COLLATE NOCASE""", (age_min, va_min))
+    return jsonify(cols=cols(), rows=rows)
 
 @app.get("/status")
 def get_status():
@@ -129,6 +166,7 @@ def column():
     return saved()
 
 init()
-app.run(host="127.0.0.1", port=1080)
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=1080)
 EOF
-chmod +x ~/app.py
+chmod 700 app.py
