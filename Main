@@ -35,7 +35,7 @@ if os.path.exists(DB):
 
 APP_PASSWORD = os.environ.get("APP_PASSWORD")
 if APP_PASSWORD is None:
-    APP_PASSWORD = billyjean getpass.getpass("Choose an app password: ")
+    APP_PASSWORD = getpass.getpass("Choose an app password: ")
 if not APP_PASSWORD:
     raise SystemExit("A non-empty app password is required")
 
