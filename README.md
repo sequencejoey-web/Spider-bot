@@ -13,10 +13,11 @@ excludes rows marked `MOCK`, and keeps edits local without remote backups.
 Run `python3 search_table.py` and open <http://127.0.0.1:1081>. The read-only
 table searches the local artists database at
 `~/.local/share/spider-bot/artists.db` (override with `ARTISTS_DB`) and excludes
-rows whose `source` is `MOCK`. Its filters default to age 55, state CA, and VA
-benefit Yes; California matches either `CA` or `California`. Search terms match
-case-insensitively across saved fields. If `age` or `va_benefit` is missing,
-add that column with the main app's `+ Column` control and fill its values.
+rows whose `source` is `MOCK`. Its filters default to men older than 55 in CA
+with a VA rating of at least 70; California matches either `CA` or `California`.
+Search terms match case-insensitively across saved fields. The main app adds
+missing `age`, `gender`, and `va_rating` columns at startup without replacing
+existing rows; fill those fields before expecting matches.
 This page uses only Python's standard library.
 The page requires HTTP Basic authentication: username `jojointel`, with a password
 entered privately at startup (or supplied through `SEARCH_PASSWORD`); it is
@@ -24,3 +25,18 @@ kept in memory only.
 The default database directory is restricted to its owner (`0700`) and the
 database file to its owner (`0600`) when searched. The workspace itself can
 also be restricted locally with `chmod 700` on its root directory.
+
+## Aggregate Census benchmark
+
+Run `python3 census_benchmark.py` to download county-level estimates from the
+U.S. Census Bureau's 2023 American Community Survey (ACS) 5-year API. The
+import stores median household income, poverty-population estimates, total
+population estimates, and each estimate's margin of error in a separate
+`~/.local/share/spider-bot/census-benchmarks.db` database. Select another ACS
+release with `--year YEAR` or another database path with `--db PATH`.
+
+These are population-level estimates, not individual income, credit scores,
+wealth, or collateral. They can support exploratory comparisons between
+geographies, but cannot establish an individual's financial characteristics
+or prove a causal relationship. Keep them separate from candidate records and
+do not use geographic averages to infer an individual's creditworthiness.
