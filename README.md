@@ -37,14 +37,15 @@ Only public professional information is supported.
 
 ## Local artist search
 
-Run `python3 search_table.py` and open <http://127.0.0.1:1081>. The read-only
-table searches the local artists database at
+Run `python3 search_table.py` and open <http://127.0.0.1:1081>; keep the server
+running while using the page. The `.db` file is data, not a command to run.
+The read-only table searches the local artists database at
 `~/.local/share/spider-bot/artists.db` (override with `ARTISTS_DB`) and excludes
-rows whose `source` is `MOCK`. Its filters default to men older than 55 in CA
-with a VA rating of at least 70; California matches either `CA` or `California`.
-Search terms match case-insensitively across saved fields. The main app adds
-missing `age`, `gender`, and `va_rating` columns at startup without replacing
-existing rows; fill those fields before expecting matches.
+rows whose `source` is `MOCK`. All saved records load automatically when the
+page opens; optional filters can narrow the results. California matches either
+`CA` or `California`. Search terms match case-insensitively across saved fields.
+The main app adds missing `age`, `gender`, and `va_rating` columns at startup
+without replacing existing rows; fill those fields before expecting matches.
 This page uses only Python's standard library.
 The page requires HTTP Basic authentication: username `jojointel`, with a password
 entered privately at startup (or supplied through `SEARCH_PASSWORD`); it is
