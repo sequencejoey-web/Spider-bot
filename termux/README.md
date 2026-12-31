@@ -2,6 +2,20 @@
 
 This installs the `pwrp` private connection command in Termux:Boot startup.
 
+## Run the local artist search
+
+From the Spider-bot repository in Termux, run:
+
+```sh
+bash termux/start-local-search.sh
+```
+
+Enter a password when prompted, then open <http://127.0.0.1:1081> on the same
+device. Keep the Termux session running while using the page; press Ctrl-C to
+stop it. This search server listens only on the device's loopback interface.
+Do not run `artists.db` as a command; it is the database file, not the server.
+This does not require Termux:Boot or root packages.
+
 ## Run Spider-bot with Internet search
 
 From the Spider-bot repository, run:
