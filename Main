@@ -15,6 +15,7 @@ cat > "$APP_HOME/app.py" <<'EOF'
 #!/usr/bin/env python3
 import base64
 import datetime
+import errno
 import hashlib
 import hmac
 import os
@@ -23,12 +24,14 @@ import secrets
 import sqlite3
 import stat
 from flask import Flask, Response, jsonify, request, abort
+from werkzeug.serving import make_server
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(BASE, "artists.db")
 NEW = ["address", "state", "phone", "income_range", "age", "gender", "va_rating"]
 status = {"msg": "ready"}
 app = Flask(__name__)
+listen_port = None
 
 os.chmod(BASE, 0o700)
 if os.path.exists(DB):
@@ -103,8 +106,8 @@ def saved():
     return jsonify(ok=True)
 
 @app.before_request
-def local_only():
-    if request.host not in ("127.0.0.1:1080", "localhost:1080"):
+def protect_request():
+    if request.environ.get("SERVER_PORT") != str(listen_port):
         abort(403)
     auth = request.authorization
     if (not auth or auth.username != "jojointel"
@@ -208,7 +211,17 @@ def column():
 
 init()
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=1080)
+    for port in range(1080, 65536):
+        try:
+            server = make_server("0.0.0.0", port, app)
+        except OSError as error:
+            if error.errno == errno.EADDRINUSE:
+                continue
+            raise
+        listen_port = server.server_port
+        print(f"Listening on all network interfaces at port {listen_port}", flush=True)
+        server.serve_forever()
+    raise RuntimeError("No available TCP port found")
 EOF
 chmod 700 "$APP_HOME/app.py"
 
