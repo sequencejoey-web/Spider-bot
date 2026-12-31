@@ -2,13 +2,18 @@
 
 ## Main app
 
-Run `./Main` and sign in as `jojointel` at <http://127.0.0.1:1080>. The app
-prints a password derived from a private, install-specific key in
-`~/.config/spider-bot/app-password-key`; the password stays valid for the local
-calendar day and rotates at midnight. Set `APP_PASSWORD` to override rotation.
-Flask is installed into a private user-cache virtual environment only if
-missing. The app searches saved artist records, excludes rows marked `MOCK`,
-and keeps edits local without remote backups.
+Run `./Main` and sign in as `jojointel` at the port printed at startup (starting
+at `1080`). The app listens on all network interfaces and selects the next
+available port if `1080` is occupied. Internet access also requires the host
+firewall and any network router to allow that port. The app uses HTTP without
+TLS; do not expose it directly to the public internet. Put it behind an HTTPS
+reverse proxy and firewall before allowing remote access. The app prints a
+password derived from a private, install-specific key in
+`~/.config/spider-bot/app-password-key`; the password stays valid for the
+local calendar day and rotates at midnight. Set `APP_PASSWORD` to override
+rotation. Flask is installed into a private user-cache virtual environment
+only if missing. The app searches saved artist records, excludes rows marked
+`MOCK`, and keeps edits local without remote backups.
 
 ## Local artist search
 
