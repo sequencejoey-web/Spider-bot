@@ -30,16 +30,16 @@ input,select,button{padding:7px}
 <h1>Artist search</h1>
 <form id="search" role="search">
   <label>Keywords<input id="query" type="search" placeholder="Name, medium, etc."></label>
-  <label>Age over<input id="age" type="number" min="0" value="55"></label>
+  <label>Age over<input id="age" type="number" min="0"></label>
   <label>Gender<select id="gender">
-    <option value="male" selected>Male</option><option value="">Any</option>
+    <option value="" selected>Any</option><option value="male">Male</option>
   </select></label>
-  <label>State<input id="state" value="CA" maxlength="2"></label>
-  <label>VA rating at least<input id="va" type="number" min="0" max="100" value="70"></label>
+  <label>State<input id="state" maxlength="2"></label>
+  <label>VA rating at least<input id="va" type="number" min="0" max="100"></label>
   <button>Search</button>
   <button type="button" onclick="clearSearch()">Clear</button>
 </form>
-<p>California includes CA; VA rating is set to at least 70.</p>
+<p>All saved artist records load automatically. Filters are optional; California matches CA or California.</p>
 <p id="status" aria-live="polite"></p>
 <div><table id="results"></table></div>
 <script>
