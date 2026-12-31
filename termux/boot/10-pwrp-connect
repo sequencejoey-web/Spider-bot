@@ -1,0 +1,19 @@
+#!/data/data/com.termux/files/usr/bin/sh
+
+set -eu
+
+config_file="${XDG_CONFIG_HOME:-$HOME/.config}/pwrp/private-connect-id"
+if [ ! -r "$config_file" ]; then
+    printf 'Missing private connection ID file: %s\n' "$config_file" >&2
+    exit 1
+fi
+
+connection_id=
+IFS= read -r connection_id < "$config_file" || :
+if [ -z "$connection_id" ]; then
+    printf 'The private connection ID file is empty: %s\n' "$config_file" >&2
+    exit 1
+fi
+
+sleep 10
+exec pwrp private connect "$connection_id" --workspace personal
