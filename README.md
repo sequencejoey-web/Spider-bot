@@ -15,6 +15,26 @@ rotation. Flask is installed into a private user-cache virtual environment
 only if missing. The app searches saved artist records, excludes rows marked
 `MOCK`, and keeps edits local without remote backups.
 
+### Internet search
+
+The main page also searches public artist and professional pages through the
+Brave Search API. Create a Brave Search API key, then run this from the
+repository in Termux:
+
+```sh
+./termux/run-with-search-key.sh
+```
+
+The script prompts for the key without displaying or saving it, then starts
+`Main` with the key available to the app process.
+
+Use the **Search Internet** field. Up to 10 public results per query are stored
+in the `web_search_results` table in `artists.db`, separately from artist
+records; repeat searches update matching links rather than duplicating them.
+The search excludes queries/results focused on sensitive personal traits or
+contact details, and redacts contact details found in result descriptions.
+Only public professional information is supported.
+
 ## Local artist search
 
 Run `python3 search_table.py` and open <http://127.0.0.1:1081>. The read-only

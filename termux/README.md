@@ -2,6 +2,19 @@
 
 This installs the `pwrp` private connection command in Termux:Boot startup.
 
+## Run Spider-bot with Internet search
+
+From the Spider-bot repository, run:
+
+```sh
+./termux/run-with-search-key.sh
+```
+
+The script prompts for your Brave Search API key without echoing it or saving
+it to shell history, then launches the app. Get the key from the Brave Search
+API account portal. Keep the key private. Use `./Main` if you want to run the
+app without Internet search.
+
 1. Install Termux:Boot from the same source as Termux and open it once.
 2. Ensure `pwrp` is installed and authenticated in Termux.
 3. Store the private connection ID in a file outside the repository:
