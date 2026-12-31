@@ -2,6 +2,7 @@
 set -euo pipefail
 umask 077
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_DIR="${HOME:?}/.config/spider-bot"
 mkdir -p "$CONFIG_DIR"
 chmod 700 "$CONFIG_DIR"
@@ -25,6 +26,7 @@ import sqlite3
 import stat
 from flask import Flask, Response, jsonify, request, abort
 from werkzeug.serving import make_server
+from internet_search import SearchError, ensure_schema, search_and_store
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(BASE, "artists.db")
@@ -100,6 +102,7 @@ def init():
     for c in NEW:
         if c not in cols():
             q(f'ALTER TABLE artists ADD COLUMN "{c}" TEXT')
+    ensure_schema(DB)
 
 def saved():
     status["msg"] = "saved locally"
@@ -119,10 +122,17 @@ def protect_request():
 
 PAGE = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
 <style>body{font-family:sans-serif}table{border-collapse:collapse}
-td,th{border:1px solid #999;padding:6px;min-width:90px}</style>
+td,th{border:1px solid #999;padding:6px;min-width:90px}
+article{border-bottom:1px solid #bbb;padding:8px 0}
+form{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}</style>
 <form id=search><input id=query type=search placeholder="Search saved artist data">
 <button>Search</button> <button type=button onclick="clearSearch()">Clear</button>
 <span id=results></span></form>
+<form id=web-search><input id=web-query type=search maxlength=250
+ placeholder="Search public artist work on the Internet" required>
+<button>Search Internet</button></form>
+<p id=web-status aria-live=polite>Internet results are saved locally. Search requires BRAVE_SEARCH_API_KEY.</p>
+<section><h3>Saved Internet results</h3><div id=web-results></div></section>
 <p><button onclick="add()">+ Row</button> <button onclick="col()">+ Column</button>
 <span id=s></span></p><div style="overflow:auto"><table id=t></table></div>
 <script>
@@ -149,8 +159,39 @@ function clearSearch(){$('query').value='';query='';load()}
 $('search').addEventListener('submit',e=>{e.preventDefault();query=$('query').value.trim();load()});
 async function add(){const n=prompt('Name');if(n){await post('/add',{name:n});load()}}
 async function col(){const n=prompt('New column name');if(n){await post('/column',{name:n});load()}}
+function renderWebResults(results){
+ const box=$('web-results');box.replaceChildren();
+ if(!results.length){box.textContent='No saved Internet results yet.';return}
+ results.forEach(r=>{const article=document.createElement('article');
+  const heading=document.createElement('h4');const link=document.createElement('a');
+  link.href=r.url;link.rel='noopener noreferrer';link.textContent=r.title;
+  heading.appendChild(link);article.appendChild(heading);
+  const detail=document.createElement('p');detail.textContent=r.description;
+  article.appendChild(detail);
+  const saved=document.createElement('small');
+  saved.textContent='Query: '+r.query+' · Saved: '+r.saved_at;
+  article.appendChild(saved);box.appendChild(article)})
+}
+async function loadWebResults(){
+ const response=await fetch('/web-results');const data=await response.json();
+ if(!response.ok)throw new Error(data.error||'Could not load saved Internet results');
+ renderWebResults(data.results);
+}
+$('web-search').addEventListener('submit',async e=>{
+ e.preventDefault();$('web-status').textContent='Searching the Internet…';
+ try{
+  const response=await fetch('/web-search',{method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({query:$('web-query').value.trim()})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Internet search failed');
+  $('web-status').textContent='Saved '+data.count+' result(s) in the local database.';
+  await loadWebResults();
+ }catch(error){$('web-status').textContent=error.message}
+});
 setInterval(async()=>{$('s').textContent=(await(await fetch('/status')).json()).msg},3000);
 load();
+loadWebResults().catch(error=>$('web-status').textContent=error.message);
 </script>"""
 
 @app.get("/")
@@ -170,6 +211,28 @@ def data():
                                         for key, value in row.items() if key != "id")
                        for term in terms)]
     return jsonify(cols=columns, rows=rows)
+
+@app.get("/web-results")
+def web_results():
+    rows = q("""SELECT query, title, url, description, saved_at
+                FROM web_search_results
+                ORDER BY saved_at DESC, id DESC LIMIT 100""")
+    return jsonify(results=rows)
+
+@app.post("/web-search")
+def web_search():
+    payload = request.get_json()
+    if not isinstance(payload, dict):
+        return jsonify(error="Expected a JSON object containing a query."), 400
+    try:
+        results = search_and_store(
+            DB, payload.get("query"), os.environ.get("BRAVE_SEARCH_API_KEY")
+        )
+    except SearchError as error:
+        return jsonify(error=str(error)), error.status_code
+    except sqlite3.Error:
+        return jsonify(error="Could not save search results to the local database."), 500
+    return jsonify(query=payload["query"].strip(), count=len(results))
 
 @app.get("/status")
 def get_status():
@@ -224,6 +287,7 @@ if __name__ == "__main__":
     raise RuntimeError("No available TCP port found")
 EOF
 chmod 700 "$APP_HOME/app.py"
+install -m 600 "$SCRIPT_DIR/internet_search.py" "$APP_HOME/internet_search.py"
 
 if [[ ! -x "$VENV/bin/python" ]]; then
     python3 -m venv "$VENV"
